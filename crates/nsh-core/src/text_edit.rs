@@ -774,17 +774,28 @@ pub fn next_cluster(s: &str, at: usize) -> usize {
 /// [`next_cluster`] of a [`plain`] `first`, with the `next` character and the
 /// `rest` after it: most often a letter or an emoji with its marks.
 #[inline(never)]
-fn marks_end(s: &str, at: usize, first: char, next: char, mut rest: Chars) -> usize {
+fn marks_end(s: &str, at: usize, first: char, next: char, rest: Chars) -> usize {
     if first.is_control() {
         return at + first.len_utf8();
     }
-    if !mark(next) {
-        return match join(next) {
-            Join::Joiner => joined_end(s, at, first, rest),
-            Join::Region | Join::Control => at + first.len_utf8(),
-            _ => cluster_end(s, at, first, next, rest),
-        };
+    if mark(next) {
+        if rest.as_str().is_empty() {
+            return s.len();
+        }
+        return more_marks_end(s, at, first, rest);
     }
+    if next == JOINER {
+        return joined_end(s, at, first, rest);
+    }
+    match join(next) {
+        Join::Region | Join::Control => at + first.len_utf8(),
+        _ => cluster_end(s, at, first, next, rest),
+    }
+}
+
+/// [`marks_end`] from the `rest` after the first mark on.
+#[inline(never)]
+fn more_marks_end(s: &str, at: usize, first: char, mut rest: Chars) -> usize {
     loop {
         let end = s.len() - rest.as_str().len();
         match rest.next() {
@@ -794,7 +805,11 @@ fn marks_end(s: &str, at: usize, first: char, next: char, mut rest: Chars) -> us
                     [0xEF, 0xB8, 0x8F] | [0xF0, 0x9F, 0x8F, 0xBB..=0xBF] => first,
                     _ => UNSURE,
                 };
-                return cluster_end(s, at, base, c, rest);
+                return if c == JOINER {
+                    joined_end(s, at, base, rest)
+                } else {
+                    cluster_end(s, at, base, c, rest)
+                };
             }
             _ => return end,
         }
